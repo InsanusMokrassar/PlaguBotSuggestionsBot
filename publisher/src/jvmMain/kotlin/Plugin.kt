@@ -28,7 +28,7 @@ import dev.inmo.tgbotapi.libraries.resender.MessageMetaInfo
 import dev.inmo.tgbotapi.libraries.resender.MessagesResender
 import dev.inmo.tgbotapi.libraries.resender.invoke
 import dev.inmo.tgbotapi.requests.send.SendTextMessage
-import dev.inmo.tgbotapi.types.chat.ExtendedBot
+import dev.inmo.tgbotapi.types.chat.BotFullInfo
 import dev.inmo.tgbotapi.types.chat.ExtendedPrivateChat
 import dev.inmo.tgbotapi.types.chat.PrivateChat
 import dev.inmo.tgbotapi.types.message.abstracts.AccessibleMessage
@@ -70,7 +70,7 @@ object Plugin : Plugin {
     ) {
         private val PrivateChat.name
             get() = "${lastName.takeIf { it.isNotEmpty() } ?.let { "$it " } ?: ""}${firstName}"
-        fun suggestionNoteTextSources(suggestion: RegisteredSuggestion, suggester: ExtendedPrivateChat?, bot: ExtendedBot): TextSourcesList {
+        fun suggestionNoteTextSources(suggestion: RegisteredSuggestion, suggester: ExtendedPrivateChat?, bot: BotFullInfo): TextSourcesList {
             template ?: return emptyList()
 
             val userMention by lazy {
@@ -93,7 +93,7 @@ object Plugin : Plugin {
                             val firstPartOfS = s.removeSuffix(sWithoutCommand)
                             when {
                                 firstPartOfS == "user" -> +userMention
-                                firstPartOfS == "bot" -> +mentionTextSource(bot.name, bot.id)
+                                firstPartOfS == "bot" -> +mentionTextSource(bot.firstName, bot.id)
                                 else -> +firstPartOfS
                             }
                             +(sWithoutCommand.removeSuffix("\\").takeIf {
@@ -117,7 +117,7 @@ object Plugin : Plugin {
         val chatsConfig = koin.get<ChatsConfig>()
         val publisher = koin.get<MessagesResender>()
         val config = koin.getOrNull<BoundsConfig>()
-        val bot = koin.getOrNull<ExtendedBot>() ?: getMe()
+        val bot = koin.getOrNull<BotFullInfo>() ?: getMe()
 
         suggestionsRepo.updatedObjectsFlow.filter {
             it.status is SuggestionStatus.Accepted
