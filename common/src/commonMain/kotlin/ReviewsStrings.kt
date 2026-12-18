@@ -1,10 +1,10 @@
-package dev.inmo.plagubot.suggestionsbot.reviews
+package dev.inmo.plagubot.suggestionsbot.common
 
 import dev.inmo.micro_utils.language_codes.IetfLang
 import dev.inmo.micro_utils.strings.buildStringResource
 
 /** Localized messages and controls displayed to moderators during suggestion review. */
-internal object ReviewsStrings {
+object ReviewsStrings {
     /** Label linking to the suggester when the bot cannot retrieve their profile. */
     val defaultUserName = buildStringResource(default = "User") {
         IetfLang.Russian(value = "Пользователь")

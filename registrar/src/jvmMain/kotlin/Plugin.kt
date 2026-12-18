@@ -44,6 +44,7 @@ import dev.inmo.tgbotapi.types.toChatId
 import dev.inmo.tgbotapi.utils.buildEntities
 import dev.inmo.tgbotapi.utils.regular
 import dev.inmo.plagubot.suggestionsbot.common.ChatsConfig
+import dev.inmo.plagubot.suggestionsbot.common.RegistrarStrings
 import dev.inmo.plagubot.suggestionsbot.common.StartChainConflictSolver
 import dev.inmo.plagubot.suggestionsbot.common.getOrDefault
 import dev.inmo.plagubot.suggestionsbot.common.ietfLanguageCodeOrDefault

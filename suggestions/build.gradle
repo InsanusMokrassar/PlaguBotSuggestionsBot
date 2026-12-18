@@ -12,7 +12,6 @@ kotlin {
                 api project(":plagubot.suggestionsbot.common")
                 api libs.plagubot.plugins.inline.queries
                 api libs.tgbotapi.libraries.resender
-                api libs.microutils.resources
             }
         }
         jvmMain {

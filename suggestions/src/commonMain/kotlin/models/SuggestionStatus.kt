@@ -2,7 +2,7 @@ package dev.inmo.plagubot.suggestionsbot.suggestions.models
 
 import dev.inmo.micro_utils.strings.StringResource
 import dev.inmo.plagubot.suggestionsbot.common.DateTimeSerializer
-import dev.inmo.plagubot.suggestionsbot.suggestions.SuggestionsStrings
+import dev.inmo.plagubot.suggestionsbot.common.SuggestionsStrings
 import dev.inmo.tgbotapi.types.UserId
 import korlibs.time.DateTime
 import kotlinx.serialization.SerialName

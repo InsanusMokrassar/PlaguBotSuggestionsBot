@@ -11,7 +11,6 @@ kotlin {
             dependencies {
                 api project(":plagubot.suggestionsbot.common")
                 api project(":plagubot.suggestionsbot.suggestions")
-                implementation libs.microutils.resources
             }
         }
         jvmMain {

@@ -1,10 +1,10 @@
-package dev.inmo.plagubot.suggestionsbot.suggestions
+package dev.inmo.plagubot.suggestionsbot.common
 
 import dev.inmo.micro_utils.language_codes.IetfLang
 import dev.inmo.micro_utils.strings.buildStringResource
 
 /** English and Russian labels for suggestion statuses. */
-internal object SuggestionsStrings {
+object SuggestionsStrings {
     /** Label shown for a newly created suggestion. */
     val statusCreated = buildStringResource(default = "🆕 Created") {
         IetfLang.Russian(value = "🆕 Создано")

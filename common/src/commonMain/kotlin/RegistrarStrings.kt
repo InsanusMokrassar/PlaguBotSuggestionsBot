@@ -1,10 +1,10 @@
-package dev.inmo.plagubot.suggestionsbot.registrar
+package dev.inmo.plagubot.suggestionsbot.common
 
 import dev.inmo.micro_utils.language_codes.IetfLang
 import dev.inmo.micro_utils.strings.buildStringResource
 
 /** Messages and button labels shown to users who submit suggestions. */
-internal object RegistrarStrings {
+object RegistrarStrings {
     /** Replaces the suggestion panel when its suggestion is deleted. */
     val suggestionRemoved = buildStringResource(default = "Suggestion has been removed") {
         IetfLang.Russian(value = "Предложение было удалено")
