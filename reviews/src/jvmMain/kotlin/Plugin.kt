@@ -11,6 +11,7 @@ import dev.inmo.micro_utils.repos.set
 import dev.inmo.micro_utils.repos.unset
 import dev.inmo.plagubot.Plugin
 import dev.inmo.plagubot.suggestionsbot.common.ChatsConfig
+import dev.inmo.plagubot.suggestionsbot.common.localized
 import dev.inmo.plagubot.suggestionsbot.reviews.repo.ExposedReviewMessagesInfo
 import dev.inmo.plagubot.suggestionsbot.suggestions.exposed.SuggestionsMessageMetaInfosExposedRepo
 import dev.inmo.plagubot.suggestionsbot.suggestions.models.RegisteredSuggestion
@@ -43,6 +44,7 @@ import org.koin.core.Koin
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 
+/** Presents suggestions for moderation and handles review actions. */
 object Plugin : Plugin {
     private val ReviewsSuggestionsMessageMetaInfosExposedRepoQualifier = named("ReviewsSuggestionsMessageMetaInfosExposedRepoQualifier")
     @Serializable
@@ -67,6 +69,7 @@ object Plugin : Plugin {
         }
     }
 
+    /** Registers review handlers and renders moderation panels in the configured chat language. */
     override suspend fun BehaviourContextWithFSM<State>.setupBotPlugin(koin: Koin) {
         val suggestionsRepo = koin.get<SuggestionsRepo>()
         val publisher = koin.get<MessagesResender>()
@@ -79,6 +82,11 @@ object Plugin : Plugin {
         val banButtonData = "review_ban"
         val cancelButtonData = "cancel"
 
+        /**
+         * Updates the saved panel or adds a review panel as a reply to a forwarded suggestion.
+         *
+         * @return Panel metadata when an existing panel or a forwarded message is available.
+         */
         suspend fun BehaviourContext.updateSuggestionPanel(
             suggestion: RegisteredSuggestion,
             firstMetaInfo: MessageMetaInfo?
@@ -87,14 +95,17 @@ object Plugin : Plugin {
             val user = runCatchingSafely {
                 getChat(suggestion.user).privateChatOrNull()
             }.getOrNull()
-            val statusString = suggestion.status.titleResource.localized(chatsConfig.locale)
+            val statusString = suggestion.status.titleResource.localized(locale = chatsConfig.locale)
 
             val entities = buildEntities {
                 underline(statusString) + "\n\n"
 
                 when {
                     user == null -> {
-                        +linkTextSource(ReviewsResources.strings.defaultUserName.localized(chatsConfig.locale), suggestion.user.userLink)
+                        +linkTextSource(
+                            text = ReviewsStrings.defaultUserName.localized(locale = chatsConfig.locale),
+                            url = suggestion.user.userLink,
+                        )
                     }
                     user.username == null -> {
                         +linkTextSource(user.name, suggestion.user.chatId.userLink)
@@ -106,20 +117,29 @@ object Plugin : Plugin {
                     }
                 }
 
-                +ReviewsResources.strings.statusMessageSuggestedPart.localized(chatsConfig.locale)
+                +ReviewsStrings.statusMessageSuggestedPart.localized(locale = chatsConfig.locale)
                 if (suggestion.isAnonymous) {
-                    underline(ReviewsResources.strings.statusMessageAnonymouslyPart.localized(chatsConfig.locale))
+                    underline(text = ReviewsStrings.statusMessageAnonymouslyPart.localized(locale = chatsConfig.locale))
                 } else {
-                    underline(ReviewsResources.strings.statusMessageNotAnonymouslyPart.localized(chatsConfig.locale))
+                    underline(text = ReviewsStrings.statusMessageNotAnonymouslyPart.localized(locale = chatsConfig.locale))
                 }
             }
 
             val replyMarkup = when (suggestion.status) {
                 is SuggestionStatus.Created,
                 is SuggestionStatus.OnReview -> flatInlineKeyboard {
-                    dataButton(ReviewsResources.strings.buttonTextAccept.localized(chatsConfig.locale), acceptButtonData)
-                    dataButton(ReviewsResources.strings.buttonTextBan.localized(chatsConfig.locale), banButtonData)
-                    dataButton(ReviewsResources.strings.buttonTextReject.localized(chatsConfig.locale), rejectButtonData)
+                    dataButton(
+                        text = ReviewsStrings.buttonTextAccept.localized(locale = chatsConfig.locale),
+                        data = acceptButtonData,
+                    )
+                    dataButton(
+                        text = ReviewsStrings.buttonTextBan.localized(locale = chatsConfig.locale),
+                        data = banButtonData,
+                    )
+                    dataButton(
+                        text = ReviewsStrings.buttonTextReject.localized(locale = chatsConfig.locale),
+                        data = rejectButtonData,
+                    )
                 }
                 is SuggestionStatus.Done -> null
             }
@@ -186,6 +206,7 @@ object Plugin : Plugin {
             }
         }
 
+        /** Displays the confirmation prompt with controls to confirm the action or return to review. */
         suspend fun BehaviourContext.approveSuggestionPanel(
             approveText: String,
             approveButtonText: String,
@@ -198,7 +219,10 @@ object Plugin : Plugin {
                 approveText,
                 replyMarkup = flatInlineKeyboard {
                     dataButton(approveButtonText, approveButtonData)
-                    dataButton(ReviewsResources.strings.buttonTextCancel.localized(chatsConfig.locale), cancelButtonData)
+                    dataButton(
+                        text = ReviewsStrings.buttonTextCancel.localized(locale = chatsConfig.locale),
+                        data = cancelButtonData,
+                    )
                 }
             )
         }
@@ -262,11 +286,13 @@ object Plugin : Plugin {
         }
 
         registerCompleteMessageDataCallbackQueryTrigger(
-            acceptButtonData,
-            Pair(
-                ReviewsResources.strings.approveTextAccept.localized(chatsConfig.locale),
-                ReviewsResources.strings.buttonTextAccept.localized(chatsConfig.locale)
-            ).takeIf { config.acceptRequireApprove }
+            data = acceptButtonData,
+            approveTextAndButton = Pair(
+                first = ReviewsStrings.approveTextAccept.localized(locale = chatsConfig.locale),
+                second = ReviewsStrings.buttonTextAccept.localized(locale = chatsConfig.locale),
+            ).takeIf {
+                config.acceptRequireApprove
+            },
         ) {
             suggestionsRepo.updateStatus(
                 it.id,
@@ -278,11 +304,13 @@ object Plugin : Plugin {
         }
 
         registerCompleteMessageDataCallbackQueryTrigger(
-            banButtonData,
-            Pair(
-                ReviewsResources.strings.approveTextBan.localized(chatsConfig.locale),
-                ReviewsResources.strings.buttonTextBan.localized(chatsConfig.locale)
-            ).takeIf { config.banRequireApprove }
+            data = banButtonData,
+            approveTextAndButton = Pair(
+                first = ReviewsStrings.approveTextBan.localized(locale = chatsConfig.locale),
+                second = ReviewsStrings.buttonTextBan.localized(locale = chatsConfig.locale),
+            ).takeIf {
+                config.banRequireApprove
+            },
         ) {
             suggestionsRepo.updateStatus(
                 it.id,
@@ -294,11 +322,13 @@ object Plugin : Plugin {
         }
 
         registerCompleteMessageDataCallbackQueryTrigger(
-            rejectButtonData,
-            Pair(
-                ReviewsResources.strings.approveTextReject.localized(chatsConfig.locale),
-                ReviewsResources.strings.buttonTextReject.localized(chatsConfig.locale)
-            ).takeIf { config.rejectRequireApprove }
+            data = rejectButtonData,
+            approveTextAndButton = Pair(
+                first = ReviewsStrings.approveTextReject.localized(locale = chatsConfig.locale),
+                second = ReviewsStrings.buttonTextReject.localized(locale = chatsConfig.locale),
+            ).takeIf {
+                config.rejectRequireApprove
+            },
         ) {
             suggestionsRepo.updateStatus(
                 it.id,

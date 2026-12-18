@@ -17,6 +17,11 @@ kotlin {
                 api libs.tgbotapi
             }
         }
+        jvmMain {
+            dependencies {
+                api libs.microutils.resources
+            }
+        }
     }
 }
 dependencies {
