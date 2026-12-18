@@ -7,8 +7,11 @@ import kotlinx.serialization.json.JsonObject
 import org.koin.core.Koin
 import org.koin.core.module.Module
 
+/** Placeholder PlaguBot plugin packaged with the runner. */
 object Plugin : Plugin {
+    /** No-op dependency registration hook for the runner plugin. */
     override fun Module.setupDI(params: JsonObject) {}
 
+    /** No-op behavior registration hook for the runner plugin. */
     override suspend fun BehaviourContextWithFSM<State>.setupBotPlugin(koin: Koin) {}
 }

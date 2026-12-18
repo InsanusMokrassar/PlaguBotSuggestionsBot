@@ -78,7 +78,10 @@ import org.koin.core.qualifier.named
 
 /** Collects suggestions from users and maintains their localized status panels. */
 object Plugin : Plugin {
+    /** Qualifies the repository that stores submitters' status panel references. */
     private val RegistrarSuggestionsMessageMetaInfosExposedRepoQualifier = named("RegistrarSuggestionsMessageMetaInfosExposedRepoQualifier")
+
+    /** Registers status panel storage and keeps a new registration from replacing an active draft. */
     override fun Module.setupDI(params: JsonObject) {
         single(RegistrarSuggestionsMessageMetaInfosExposedRepoQualifier) {
             SuggestionsMessageMetaInfosExposedRepo(get(), "registrar_suggestions_messages")
@@ -95,7 +98,9 @@ object Plugin : Plugin {
     }
 
     /**
-     * Registers the suggestion workflow using the stored language of each submitter.
+     * Starts drafts from `/start_suggestion` or content messages in private chats. Work chats and users
+     * with banned suggestions are excluded. Submitters can finish or cancel drafts via the prompt or
+     * commands. The bot uses their stored language and updates status panels as suggestions change.
      *
      * @param koin Supplies the suggestion and language repositories.
      */
@@ -109,6 +114,7 @@ object Plugin : Plugin {
 
         /**
          * Updates the localized panel or creates it as a reply to the first submission message.
+         * Creating a panel records its message reference and requests [SuggestionStatus.OnReview].
          *
          * @param firstMetaInfo Identifies the message to reply to when creating a panel.
          * @return Metadata for the panel, or null when the panel has no message to update or reply to.
@@ -174,6 +180,7 @@ object Plugin : Plugin {
             }
         }
 
+        /** Uses the message with the lowest content order as the reply target for the submitter's panel. */
         suspend fun initSuggestionMessage(suggestion: RegisteredSuggestion) {
             updateSuggestionPanel(
                 suggestion = suggestion,
@@ -212,7 +219,7 @@ object Plugin : Plugin {
             val cancelUuid = "cancel"
             val toggleAnonymousUuid = "toggleAnon"
 
-            /** Builds the localized controls for the current draft. */
+            /** Builds localized cancel and attribution controls, with a finish button once the draft has content. */
             fun buildKeyboard() = flatInlineKeyboard {
                 if (state.messages.isNotEmpty()) {
                     dataButton(

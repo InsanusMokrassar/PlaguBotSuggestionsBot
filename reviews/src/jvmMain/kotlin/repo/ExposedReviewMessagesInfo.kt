@@ -16,6 +16,11 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.Database
 
+/**
+ * Exposed implementation of [ReviewMessagesInfo] that preserves the topic IDs of both message references.
+ *
+ * @param database Database that holds the `reviews_messages_info` table.
+ */
 class ExposedReviewMessagesInfo(
     database: Database
 ) : ReviewMessagesInfo,
@@ -23,16 +28,25 @@ class ExposedReviewMessagesInfo(
         database,
         "reviews_messages_info"
     ) {
+    /** String representation of the suggestion ID. */
     override val keyColumn: Column<String> = text("suggestion_id")
+    /** Chat ID of the review message. */
     val chatIdColumn = long("chat_id")
+    /** Topic ID of the review message, when present. */
     val threadIdColumn = long("thread_id").nullable().default(null)
+    /** Telegram message ID in the review chat. */
     val messageIdColumn = long("message_id")
+    /** Chat ID of the referenced suggestion message. */
     val suggestionChatIdColumn = long("suggestion_chat_id")
+    /** Topic ID of the suggestion message, when present. */
     val suggestionThreadIdColumn = long("suggestion_thread_id").nullable().default(null)
+    /** Telegram message ID in the suggestion message's chat. */
     val suggestionMessageIdColumn = long("suggestion_message_id")
 
 
+    /** Matches rows with the given suggestion ID. */
     override val selectById: (SuggestionId) -> Op<Boolean> = { keyColumn.eq(it.string) }
+    /** Matches both message references exactly, including absent topic IDs. */
     override val selectByValue: (ReviewContentInfo) -> Op<Boolean> = {
         chatIdColumn.eq(it.chatId.chatId.long).and(
             threadIdColumn.eqOrIsNull(it.chatId.threadId ?.long)
@@ -46,8 +60,10 @@ class ExposedReviewMessagesInfo(
             suggestionMessageIdColumn.eq(it.suggestionMessageId.long)
         )
     }
+    /** Reads the owning suggestion ID from a row. */
     override val ResultRow.asKey: SuggestionId
         get() = SuggestionId(get(keyColumn))
+    /** Reads both stored message references, restoring their optional topic IDs. */
     override val ResultRow.asObject: ReviewContentInfo
         get() = ReviewContentInfo(
             IdChatIdentifier(RawChatId(get(chatIdColumn)), get(threadIdColumn) ?.let(::MessageThreadId)),
@@ -56,6 +72,7 @@ class ExposedReviewMessagesInfo(
             MessageId(get(suggestionMessageIdColumn))
         )
 
+    /** Adds the suggestion key and both message references to the insert statement. */
     override fun insert(k: SuggestionId, v: ReviewContentInfo, it: UpdateBuilder<Int>) {
         it[keyColumn] = k.string
         it[chatIdColumn] = v.chatId.chatId.long

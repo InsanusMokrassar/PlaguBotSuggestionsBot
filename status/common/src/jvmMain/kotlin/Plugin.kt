@@ -16,7 +16,9 @@ import org.jetbrains.exposed.sql.Database
 import org.koin.core.Koin
 import org.koin.core.module.Module
 
+/** Plugin scaffold for the shared status panel prototype. */
 object Plugin : Plugin {
+    /** Declares the status repository and feature bindings. */
     override fun Module.setupDI(database: Database, params: JsonObject) {
         single<StatusesRepo> {
             ExposedStatusesRepo(
@@ -31,6 +33,7 @@ object Plugin : Plugin {
         }
     }
 
+    /** Attaches the prototype's empty handler for new suggestions. */
     override suspend fun BehaviourContextWithFSM<State>.setupBotPlugin(koin: Koin) {
         val suggestionsRepo = koin.get<SuggestionsRepo>()
         val chatsConfigs = koin.get<ChatsConfig>()

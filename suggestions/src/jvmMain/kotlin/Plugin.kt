@@ -12,7 +12,9 @@ import org.koin.core.Koin
 import org.koin.core.module.Module
 import org.koin.dsl.binds
 
+/** Registers suggestion persistence and Telegram message resending for the workflow plugins. */
 object Plugin : Plugin {
+    /** Binds the Exposed repository to all three interfaces and configures the resender with the cache chat. */
     override fun Module.setupDI(params: JsonObject) {
         single { ExposedSuggestionsRepo(database) } binds arrayOf(
             SuggestionsRepo::class,
@@ -25,6 +27,7 @@ object Plugin : Plugin {
         }
     }
 
+    /** Resolves the suggestion repository and chat settings during bot setup. */
     override suspend fun BehaviourContext.setupBotPlugin(koin: Koin) {
         val postsRepo = koin.get<SuggestionsRepo>()
         val chatsConfig = koin.get<ChatsConfig>()
