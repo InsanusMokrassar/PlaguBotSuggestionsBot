@@ -3,7 +3,6 @@ plugins {
     id "org.jetbrains.kotlin.plugin.serialization"
 }
 
-apply plugin: "dev.icerock.mobile.multiplatform-resources"
 apply from: "$mppJavaProjectPresetPath"
 
 kotlin {
@@ -18,10 +17,4 @@ kotlin {
             dependsOn(commonMain)
         }
     }
-}
-
-multiplatformResources {
-    resourcesPackage.set("$group.${project.name}") // required
-    resourcesClassName.set("ReviewsResources") // optional, default MR
-    iosBaseLocalizationRegion.set("en") // optional, default "en"
 }

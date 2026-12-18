@@ -1,228 +1,74 @@
-# How to use
+# PlaguBot Suggestions Bot
 
-That is a template for Kotlin Multiplatform Projects. How to use it:
+A Telegram bot for collecting suggestions in private messages, reviewing them in a moderation chat, and publishing accepted posts.
 
-* Create your repository from this template
-* Add `local.properties` file in case you plan to use `Android` target (you must set up location of SDK, it will not be tracked by `git` and it is correct behaviour). In the snippet below you may see approximate content of `local.properties` file:
-```properties
-## This file must *NOT* be checked into Version Control Systems,
-# as it contains information specific to your local configuration.
-#
-# Location of the SDK. This is only used by Gradle.
-# For customization when using a Version Control System, please read the
-# header note.
-sdk.dir=/your/path/to/android/sdk
-```
-* Replace in a whole project `project_group` by your group
-* Replace in a whole project `project_name` by your **ROOT** project name
-* Update your subproject packages. It is not critical, but recommended especially in case you plan to publish your
-  library
+## Run locally
 
-## Subprojects
+Use JDK 17, a Telegram bot token, and a PostgreSQL database. For local development, the included Compose file starts PostgreSQL on host port 8093, matching the sample configuration. Run it from the repository root.
 
-In this template there is only one subproject with name `lib`. You are always able to rename it, but remember that in
-this case you must rename it in `settings.gradle` file.
-
-## JVM sources in Android target
-
-By default JVM code is not included in Android target. In case you wish to include JVM sources in Android build, use
-next method in the `sourceSets` section of your `build.gradle`:
-
-```groovy
-kotlin {
-    sourceSets {
-        // Some other code
-        androidMain {
-            // Some other code (like dependencies)
-            dependsOn jvmMain
-        }
-    }
-}
+```sh
+docker compose -f runner/docker-compose.yml up -d
 ```
 
-In case when you need to be sure that JVM sources are not included in Android part, just remove line with `dependsOn jvmMain`
+Copy the sample to a local configuration file.
 
-## Types of projects
-
-### `mppProjectWithSerialization`
-
-This type of preset have `JVM`, `JS` and `Android` targets and available using
-`apply from: "$mppProjectWithSerializationPresetPath"`. Template for project with this preset looks like next snippet:
-
-```groovy
-plugins {
-    id "org.jetbrains.kotlin.multiplatform"
-    id "org.jetbrains.kotlin.plugin.serialization"
-    id "com.android.library"
-}
-
-apply from: "$mppProjectWithSerializationPresetPath"
-
-// The code below is optional
-
-kotlin {
-    sourceSets {
-        commonMain {
-            dependencies {
-                // common dependencies
-            }
-        }
-        commonTest {
-            dependencies {
-                // common test dependencies
-            }
-        }
-        jvmMain {
-            dependencies {
-                // jvm dependencies
-            }
-        }
-        jvmTest {
-            dependencies {
-                // jvm test dependencies
-            }
-        }
-        jsMain {
-            dependencies {
-                // js dependencies
-            }
-        }
-        jsTest {
-            dependencies {
-                // js test dependencies
-            }
-        }
-        androidMain {
-            dependencies {
-                // android dependencies
-            }
-        }
-        androidTest {
-            dependencies {
-                // android test dependencies
-            }
-        }
-    }
-}
+```sh
+cp runner/sample.config.json runner/local.config.json
 ```
 
-### `mppJavaProject`
+Set `botToken`, configure `database` for your PostgreSQL instance, and keep the `plugins` entries from the sample. Replace the placeholder chat IDs with your own. [Sample configuration](runner/sample.config.json)
 
-This type of preset have only `JVM` target and available using `apply from: "$mppJavaProjectPresetPath"`. Template for
-project with this preset looks like next snippet:
+| Setting | Purpose |
+| --- | --- |
+| `chats.suggestionsChat` | Receives submissions and moderation panels. Give the bot permission to post here. Anyone who can see a panel can use its controls, so restrict access to trusted reviewers. |
+| `chats.targetChat` | Receives accepted posts. Give the bot permission to publish there. |
+| `chats.cacheChat` | Receives intermediate copies, which can include forwarded originals. Give the bot access to a private cache chat. |
+| `chats.language` | Language tag for the moderation panels. The default is `en`, and the bundled translations include `ru`. |
 
-```groovy
-plugins {
-    id "org.jetbrains.kotlin.multiplatform"
-}
+Start the bot from the repository root. Gradle runs the application from the `runner` directory, so the configuration path is relative to that directory.
 
-apply from: "$mppJavaProjectPresetPath"
-
-// The code below is optional
-
-kotlin {
-    sourceSets {
-        commonMain {
-            dependencies {
-                // common dependencies
-            }
-        }
-        commonTest {
-            dependencies {
-                // common test dependencies
-            }
-        }
-        jvmMain {
-            dependencies {
-                // jvm dependencies
-            }
-        }
-        jvmTest {
-            dependencies {
-                // jvm test dependencies
-            }
-        }
-    }
-}
+```sh
+./gradlew :plagubot.suggestionsbot.runner:run --args='local.config.json'
 ```
 
-### `mppJsProject`
+### Behavior settings
 
-This type of preset have only `JS` target and available using `apply from: "mppJsProjectPresetPath"`. Template for
-project with this preset looks like next snippet:
+- Set `hello.m2` to customize the `/start` response. It uses Telegram MarkdownV2. A simple value is `Send a message to suggest a post`. To include a literal exclamation mark, write `\\!` in the JSON string. [Telegram MarkdownV2](https://core.telegram.org/bots/api#markdownv2-style)
+- Include a `reviews` object when loading the review plugin. Set `acceptRequireApprove`, `rejectRequireApprove`, and `banRequireApprove` to control confirmation prompts. With an empty object, acceptance takes effect immediately. Rejecting a suggestion or banning its author opens a confirmation prompt.
+- Set `publisher.beforeMessage` and `publisher.afterMessage` for messages around a publication attempt. Use `$user` and `$bot` as space-delimited placeholders in `publisher.template`, as in `Sent by $user via $bot`. Set `anonText` for anonymous attribution and `defaultUserText` for the link label when the submitter's profile is unavailable.
 
-```groovy
-plugins {
-    id "org.jetbrains.kotlin.multiplatform"
-}
+## Suggestion workflow
 
-apply from: "$mppJsProjectPresetPath"
+1. A user sends the bot a private message or uses `/start_suggestion` to open a draft.
+2. The user can add more messages, select the attribution mode, then finish with the button or `/finish`. The draft can be discarded with `/cancel`.
+3. The bot sends submitted content to the moderation chat. Reviewers can accept, reject, or ban the submitter. An acceptance triggers publication to the target chat.
 
-// The code below is optional
+The default runner keeps drafts in memory. PostgreSQL stores submitted suggestions, their message references, and status history.
 
-kotlin {
-    sourceSets {
-        commonMain {
-            dependencies {
-                // common dependencies
-            }
-        }
-        commonTest {
-            dependencies {
-                // common test dependencies
-            }
-        }
-        jsMain {
-            dependencies {
-                // jvm dependencies
-            }
-        }
-        jsTest {
-            dependencies {
-                // jvm test dependencies
-            }
-        }
-    }
-}
+## Build
+
+```sh
+./gradlew build
 ```
 
-### `mppAndroidProject`
+The Docker image uses the distribution archive produced by `distTar`.
 
-This type of preset have only `Android` target and available using `apply from: "$mppAndroidProjectPresetPath"`. Template for
-project with this preset looks like next snippet:
-
-```groovy
-plugins {
-    id "org.jetbrains.kotlin.multiplatform"
-    id "com.android.library"
-}
-
-apply from: "$mppAndroidProjectPresetPath"
-
-// The code below is optional
-
-kotlin {
-    sourceSets {
-        commonMain {
-            dependencies {
-                // common dependencies
-            }
-        }
-        commonTest {
-            dependencies {
-                // common test dependencies
-            }
-        }
-        androidMain {
-            dependencies {
-                // android dependencies
-            }
-        }
-        androidTest {
-            dependencies {
-                // android test dependencies
-            }
-        }
-    }
-}
+```sh
+./gradlew :plagubot.suggestionsbot.runner:distTar
+docker build -t plagubot-suggestionsbot runner
 ```
+
+Mount the runner configuration at `/config.json` in the container. Set the JDBC URL to an address reachable from the container. On the same Docker network as the example PostgreSQL service, use the service name `plaguposter_suggestions_postgres` and port 5432. [Dockerfile](runner/Dockerfile)
+
+## Modules
+
+| Module | Responsibility |
+| --- | --- |
+| `common` | Chat configuration, localization, and shared language and state services. |
+| `suggestions` | Suggestion models, storage, and Telegram message resending. |
+| `registrar` | Draft collection and the submitter's status panel. |
+| `reviews` | Moderation panels, confirmations, and reviewer actions. |
+| `publisher` | Delivery of accepted suggestions to the target chat. |
+| `runner` | PlaguBot launcher, configuration example, and distribution. |
+
+See the repository and plugin configuration details. [Suggestions module](suggestions/README.md)

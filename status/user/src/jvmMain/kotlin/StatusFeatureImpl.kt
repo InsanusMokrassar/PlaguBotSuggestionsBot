@@ -12,12 +12,21 @@ import dev.inmo.tgbotapi.extensions.behaviour_builder.BehaviourContext
 import dev.inmo.tgbotapi.extensions.utils.types.buttons.inlineKeyboard
 import dev.inmo.tgbotapi.types.IdChatIdentifier
 
+/**
+ * Prototype for updating the controls on a suggestion's stored moderator and submitter panels.
+ *
+ * @param suggestionsRepo Repository supplied for accessing suggestion data.
+ * @param statusesRepo Stores the two Telegram panel references.
+ * @param keyboardBuilders Supplies rows of controls for each audience.
+ * @param suggestionsChat Destination for a new moderation panel.
+ */
 internal class StatusFeatureImpl(
     private val suggestionsRepo: ReadSuggestionsRepo,
     private val statusesRepo: StatusesRepo,
     private val keyboardBuilders: List<StatusFeature.ButtonsBuilder>,
     private val suggestionsChat: IdChatIdentifier
 ) : StatusFeature {
+    /** Builds the moderator keyboard with one row from each provider that supplies controls. */
     private suspend fun BehaviourContext.buildKeyboardForAdmins(suggestionId: SuggestionId) = inlineKeyboard {
         keyboardBuilders.forEach {
             add(
@@ -27,6 +36,8 @@ internal class StatusFeatureImpl(
             )
         }
     }
+
+    /** Builds the submitter keyboard with one row from each provider that supplies controls. */
     private suspend fun BehaviourContext.buildKeyboardForUsers(suggestionId: SuggestionId) = inlineKeyboard {
         keyboardBuilders.forEach {
             add(
@@ -37,6 +48,7 @@ internal class StatusFeatureImpl(
         }
     }
 
+    /** Attempts to edit the stored panels with nonempty keyboards. Panel creation is a stub. */
     override suspend fun BehaviourContext.refreshStatus(suggestionId: SuggestionId) {
         val messagesInfo = statusesRepo.get(suggestionId)
 
@@ -80,6 +92,7 @@ internal class StatusFeatureImpl(
         }
     }
 
+    /** Looks up [messageInfo] in the stored moderator and submitter panel references. */
     override suspend fun resolveSuggestionId(messageInfo: MessageInfo): SuggestionId? {
         return statusesRepo.getSuggestionIdWithMessage(
             messageInfo.chatId,

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.10
+
+* `Kotlin`: `2.4.21` -> `2.5.0`
+* `KSP`: `2.3.12` -> `2.3.15`
+* `Kotlin Serialization`: `1.11.0` -> `1.13.0`
+* `MicroUtils`: `0.32.0` -> `0.33.2`
+* `Telegram Bot API`: `37.1.0` -> `38.1.0`
+* `PlaguBot`: `14.0.0` -> `15.0.0`
+* `Telegram Bot API Libraries`: `0.33.0` -> `0.34.0`
+* `PlaguBot Plugins`: `0.29.0` -> `0.30.0`
+* `Dokka`: `2.2.0` -> `2.3.1`
+* `PostgreSQL JDBC`: `42.7.14` -> `42.7.15`
+* Adapt the publisher to the `BotFullInfo` returned by `getMe()`.
+
 ## 0.0.9
 
 * `Kotlin`: `2.3.10` -> `2.4.21`

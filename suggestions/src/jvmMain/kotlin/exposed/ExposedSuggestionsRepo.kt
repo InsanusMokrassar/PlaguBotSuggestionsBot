@@ -27,15 +27,29 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
+/**
+ * Stores suggestion records alongside separate tables for message references and status histories.
+ *
+ * The inherited CRUD operations write the suggestion row before the after-create or after-update hook opens
+ * a transaction for that suggestion's status and content.
+ *
+ * @property database Database shared by the suggestions, content, and status tables.
+ */
 class ExposedSuggestionsRepo(
     override val database: Database
 ) : SuggestionsRepo, AbstractExposedCRUDRepo<RegisteredSuggestion, SuggestionId, NewSuggestion>(
     tableName = "suggestions"
 ) {
+    /** Suggestion identifier referenced by the content and status tables. */
     val idColumn = text("id")
+
+    /** Numeric Telegram user ID of the author. */
     val userIdColumn = long("user_id")
+
+    /** Anonymity preference supplied by the author. */
     val isAnonymousColumn = bool("anonymous")
 
+    /** Initializes the message reference table on first use. */
     private val contentRepo by lazy {
         ExposedContentInfoRepo(
             database,
@@ -43,6 +57,7 @@ class ExposedSuggestionsRepo(
         )
     }
 
+    /** Initializes the status history table on first use. */
     private val statusesRepo by lazy {
         ExposedStatusesRepo(
             database,
@@ -50,12 +65,24 @@ class ExposedSuggestionsRepo(
         )
     }
 
+    /** Enforces one suggestion row per ID. */
     override val primaryKey: PrimaryKey = PrimaryKey(idColumn)
 
+    /** Matches a suggestion row by its ID. */
     override val selectById: (SuggestionId) -> Op<Boolean> = { idColumn.eq(it.string) }
+
+    /** Matches suggestion rows whose IDs are in the supplied list. */
     override val selectByIds: (List<SuggestionId>) -> Op<Boolean> = { idColumn.inList(it.map { it.string }) }
+
+    /** Reads the stored identifier as a [SuggestionId]. */
     override val ResultRow.asId: SuggestionId
         get() = SuggestionId(get(idColumn))
+
+    /**
+     * Loads a suggestion with the latest status by timestamp and its message references in database result order.
+     *
+     * @throws IllegalStateException If the suggestion has no recorded status.
+     */
     override val ResultRow.asObject: RegisteredSuggestion
         get() {
             val id = asId
@@ -79,13 +106,20 @@ class ExposedSuggestionsRepo(
             )
         }
 
+    /** Publishes the snapshots collected before deletion to [removedPostsFlow]. */
     private val _removedPostsFlow = MutableSharedFlow<RegisteredSuggestion>()
+
+    /** Streams pre-deletion suggestion snapshots to active collectors after the delete transaction returns. */
     override val removedPostsFlow: Flow<RegisteredSuggestion> = _removedPostsFlow.asSharedFlow()
 
     init {
         initTable()
     }
 
+    /**
+     * Maps an inserted row to a registered suggestion using any stored content and the latest stored status.
+     * The status from [value] supplies the initial status when no history has been recorded yet.
+     */
     override fun InsertStatement<Number>.asObject(value: NewSuggestion): RegisteredSuggestion {
         val id = SuggestionId(get(idColumn))
 
@@ -109,17 +143,23 @@ class ExposedSuggestionsRepo(
         )
     }
 
+    /** Generates a random UUID and writes it to the insert builder as the suggestion ID. */
     override fun createAndInsertId(value: NewSuggestion, it: UpdateBuilder<Int>): SuggestionId {
         val id = SuggestionId(uuid4().toString())
         it[idColumn] = id.string
         return id
     }
 
+    /** Copies the author ID and anonymity preference from [value] into the suggestion row builder. */
     override fun update(id: SuggestionId?, value: NewSuggestion, it: UpdateBuilder<Int>) {
         it[userIdColumn] = value.user.chatId.long
         it[isAnonymousColumn] = value.isAnonymous
     }
 
+    /**
+     * Inserts [status] in the caller's transaction if its type differs from the newest entry by timestamp
+     * or if the history is empty.
+     */
     private fun updateStatusWithoutTransaction(suggestionId: SuggestionId, status: SuggestionStatus) {
         with(statusesRepo) {
             val latestStatus = selectAll().where {
@@ -136,6 +176,7 @@ class ExposedSuggestionsRepo(
         }
     }
 
+    /** Replaces all stored content rows for [post] in the caller's transaction. */
     private fun updateContentWithoutTransaction(post: RegisteredSuggestion) {
         with(contentRepo) {
             deleteWhere { suggestionIdColumn.eq(post.id.string) }
@@ -152,6 +193,12 @@ class ExposedSuggestionsRepo(
         }
     }
 
+    /**
+     * Saves the initial status and submitted message references for each inserted suggestion in a follow-up transaction.
+     *
+     * @param values Pairs of the submitted input and the mapped suggestion row.
+     * @return Registered suggestions carrying the submitted content.
+     */
     override suspend fun onAfterCreate(values: List<Pair<NewSuggestion, RegisteredSuggestion>>): List<RegisteredSuggestion> {
         return values.map {
             val actual = it.second.copy(content = it.first.content)
@@ -163,6 +210,13 @@ class ExposedSuggestionsRepo(
         }
     }
 
+    /**
+     * Replaces content in a follow-up transaction for each updated suggestion. The history check uses the status
+     * from the reloaded record.
+     *
+     * @param value Pairs of the submitted input and the reloaded suggestion.
+     * @return Reloaded suggestions carrying the submitted content.
+     */
     override suspend fun onAfterUpdate(value: List<UpdatedValuePair<NewSuggestion, RegisteredSuggestion>>): List<RegisteredSuggestion> {
         return value.map {
             val actual = it.second.copy(content = it.first.content)
@@ -174,6 +228,10 @@ class ExposedSuggestionsRepo(
         }
     }
 
+    /**
+     * Loads snapshots for the matched [ids] and deletes their suggestion and content rows. The history table's
+     * foreign key cascades deletion to the status entries. Emits deleted IDs and snapshots after the transaction.
+     */
     override suspend fun deleteById(ids: List<SuggestionId>) {
         onBeforeDelete(ids)
         val suggestions = ids.mapNotNull {
@@ -202,6 +260,13 @@ class ExposedSuggestionsRepo(
         }
     }
 
+    /**
+     * Records [status] when its type differs from the latest history entry's type or when history is empty.
+     * Reloads [suggestionId] in the same transaction and emits any returned suggestion to the update flow.
+     * A missing suggestion ID may cause a foreign key violation during the status insert.
+     *
+     * @return The reloaded suggestion, or `null` when the transaction finds no suggestion row to reload.
+     */
     override suspend fun updateStatus(
         suggestionId: SuggestionId,
         status: SuggestionStatus
@@ -212,6 +277,11 @@ class ExposedSuggestionsRepo(
         _updatedObjectsFlow.emit(it)
     }
 
+    /**
+     * Matches a stored source message by its chat ID, optional thread ID, and [messageId].
+     *
+     * @return One matching suggestion ID, or `null` when no content row matches.
+     */
     override suspend fun getIdByChatAndMessage(chatId: IdChatIdentifier, messageId: MessageId): SuggestionId? {
         return transaction(database) {
             with(contentRepo) {
@@ -224,12 +294,22 @@ class ExposedSuggestionsRepo(
         }
     }
 
+    /**
+     * Reads a message reference for [suggestionId], with the database selecting a row when several match.
+     *
+     * @return One matching content entry, or `null` when no rows match.
+     */
     override suspend fun getFirstMessageInfo(suggestionId: SuggestionId): SuggestionContentInfo? = transaction(database) {
         with(contentRepo) {
             selectAll().where { suggestionIdColumn.eq(suggestionId.string) }.limit(1).firstOrNull() ?.asObject
         }
     }
 
+    /**
+     * Reads the recorded status history of [suggestionId].
+     *
+     * @return Stored entries in ascending order of [SuggestionStatus.dateTime].
+     */
     override suspend fun getSuggestionStatusesHistory(
         suggestionId: SuggestionId
     ): List<SuggestionStatus> = transaction(database) {
@@ -240,6 +320,7 @@ class ExposedSuggestionsRepo(
         it.dateTime
     }
 
+    /** Checks the histories of [userid]'s stored suggestions for a [SuggestionStatus.Banned] entry. */
     override suspend fun isUserHaveBannedSuggestions(userid: UserId): Boolean = transaction(database) {
         selectAll().where {
             userIdColumn.eq(userid.chatId.long).and(

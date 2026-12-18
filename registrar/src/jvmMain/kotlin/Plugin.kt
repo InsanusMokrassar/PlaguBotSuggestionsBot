@@ -44,11 +44,13 @@ import dev.inmo.tgbotapi.types.toChatId
 import dev.inmo.tgbotapi.utils.buildEntities
 import dev.inmo.tgbotapi.utils.regular
 import dev.inmo.plagubot.suggestionsbot.common.ChatsConfig
+import dev.inmo.plagubot.suggestionsbot.common.RegistrarStrings
 import dev.inmo.plagubot.suggestionsbot.common.StartChainConflictSolver
 import dev.inmo.plagubot.suggestionsbot.common.getOrDefault
 import dev.inmo.plagubot.suggestionsbot.common.ietfLanguageCodeOrDefault
 import dev.inmo.plagubot.suggestionsbot.common.languagesRepo
 import dev.inmo.plagubot.suggestionsbot.common.locale
+import dev.inmo.plagubot.suggestionsbot.common.localized
 import dev.inmo.plagubot.suggestionsbot.common.update
 import dev.inmo.plagubot.suggestionsbot.suggestions.exposed.SuggestionsMessageMetaInfosExposedRepo
 import dev.inmo.plagubot.suggestionsbot.suggestions.models.RegisteredSuggestion
@@ -74,8 +76,12 @@ import org.koin.core.Koin
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 
+/** Collects suggestions from users and maintains their localized status panels. */
 object Plugin : Plugin {
+    /** Qualifies the repository that stores submitters' status panel references. */
     private val RegistrarSuggestionsMessageMetaInfosExposedRepoQualifier = named("RegistrarSuggestionsMessageMetaInfosExposedRepoQualifier")
+
+    /** Registers status panel storage and keeps a new registration from replacing an active draft. */
     override fun Module.setupDI(params: JsonObject) {
         single(RegistrarSuggestionsMessageMetaInfosExposedRepoQualifier) {
             SuggestionsMessageMetaInfosExposedRepo(get(), "registrar_suggestions_messages")
@@ -91,6 +97,13 @@ object Plugin : Plugin {
         }
     }
 
+    /**
+     * Starts drafts from `/start_suggestion` or content messages in private chats. Work chats and users
+     * with banned suggestions are excluded. Submitters can finish or cancel drafts via the prompt or
+     * commands. The bot uses their stored language and updates status panels as suggestions change.
+     *
+     * @param koin Supplies the suggestion and language repositories.
+     */
     override suspend fun BehaviourContextWithFSM<State>.setupBotPlugin(koin: Koin) {
         val chatsConfig = koin.get<ChatsConfig>()
         val suggestionsRepo = koin.get<SuggestionsRepo>()
@@ -99,33 +112,43 @@ object Plugin : Plugin {
 
         val cancelButtonData = "cancel"
 
+        /**
+         * Updates the localized panel or creates it as a reply to the first submission message.
+         * Creating a panel records its message reference and requests [SuggestionStatus.OnReview].
+         *
+         * @param firstMetaInfo Identifies the message to reply to when creating a panel.
+         * @return Metadata for the panel, or null when the panel has no message to update or reply to.
+         */
         suspend fun BehaviourContext.updateSuggestionPanel(
             suggestion: RegisteredSuggestion,
-            firstMetaInfo: MessageMetaInfo?
+            firstMetaInfo: MessageMetaInfo?,
         ): MessageMetaInfo? {
             val managementMessage: MessageMetaInfo? = suggestionsMessagesRepo.get(suggestion.id)
             val locale = languagesRepo.getOrDefault(suggestion.user).locale
             val statusString = when (suggestion.status) {
                 is SuggestionStatus.Created,
                 is SuggestionStatus.OnReview,
-                is SuggestionStatus.Cancelled -> suggestion.status.titleResource.localized(locale)
-                is SuggestionStatus.Reviewed -> SuggestionStatus.Reviewed.titleResource.localized(locale)
+                is SuggestionStatus.Cancelled -> suggestion.status.titleResource.localized(locale = locale)
+                is SuggestionStatus.Reviewed -> SuggestionStatus.Reviewed.titleResource.localized(locale = locale)
             }
 
             val entities = buildEntities {
                 underline(statusString) + "\n\n"
-                regular(RegistrarResources.strings.youSuggestedText.localized(locale))
+                regular(text = RegistrarStrings.youSuggestedText.localized(locale = locale))
                 if (suggestion.isAnonymous) {
-                    underline(RegistrarResources.strings.anonymouslyText.localized(locale))
+                    underline(text = RegistrarStrings.anonymouslyText.localized(locale = locale))
                 } else {
-                    underline(RegistrarResources.strings.nonAnonymouslyText.localized(locale))
+                    underline(text = RegistrarStrings.nonAnonymouslyText.localized(locale = locale))
                 }
             }
 
             val replyMarkup = when (suggestion.status) {
                 is SuggestionStatus.Created,
                 is SuggestionStatus.OnReview -> flatInlineKeyboard {
-                    dataButton(RegistrarResources.strings.cancelButtonText.localized(locale), cancelButtonData)
+                    dataButton(
+                        text = RegistrarStrings.cancelButtonText.localized(locale = locale),
+                        data = cancelButtonData,
+                    )
                 }
                 is SuggestionStatus.Done -> null
             }
@@ -157,6 +180,7 @@ object Plugin : Plugin {
             }
         }
 
+        /** Uses the message with the lowest content order as the reply target for the submitter's panel. */
         suspend fun initSuggestionMessage(suggestion: RegisteredSuggestion) {
             updateSuggestionPanel(
                 suggestion = suggestion,
@@ -172,7 +196,11 @@ object Plugin : Plugin {
         }
         suggestionsRepo.deletedObjectsIdsFlow.subscribeSafelyWithoutExceptions(koin.get()) {
             suggestionsMessagesRepo.get(it) ?.let {
-                edit(it.chatId, it.messageId, RegistrarResources.strings.suggestionRemoved.localized())
+                edit(
+                    chatId = it.chatId,
+                    messageId = it.messageId,
+                    text = RegistrarStrings.suggestionRemoved.localized(),
+                )
             }
         }
 
@@ -191,36 +219,37 @@ object Plugin : Plugin {
             val cancelUuid = "cancel"
             val toggleAnonymousUuid = "toggleAnon"
 
+            /** Builds localized cancel and attribution controls, with a finish button once the draft has content. */
             fun buildKeyboard() = flatInlineKeyboard {
                 if (state.messages.isNotEmpty()) {
                     dataButton(
-                        RegistrarResources.strings.finishPostCreatingButtonText.localized(state.locale),
-                        buttonUuid
+                        text = RegistrarStrings.finishPostCreatingButtonText.localized(locale = state.locale),
+                        data = buttonUuid,
                     )
                 }
                 dataButton(
-                    RegistrarResources.strings.cancelButtonText.localized(state.locale),
-                    cancelUuid
+                    text = RegistrarStrings.cancelButtonText.localized(locale = state.locale),
+                    data = cancelUuid,
                 )
                 dataButton(
-                    if (state.isAnonymous) {
-                        RegistrarResources.strings.anonymousPostCreatingButtonText.localized(state.locale)
+                    text = if (state.isAnonymous) {
+                        RegistrarStrings.anonymousPostCreatingButtonText.localized(locale = state.locale)
                     } else {
-                        RegistrarResources.strings.notAnonymousPostCreatingButtonText.localized(state.locale)
+                        RegistrarStrings.notAnonymousPostCreatingButtonText.localized(locale = state.locale)
                     },
-                    toggleAnonymousUuid
+                    data = toggleAnonymousUuid,
                 )
             }
 
             val messageToDelete = send(
-                state.context,
-                buildEntities {
+                chatId = state.context,
+                entities = buildEntities {
                     regular(
-                        if (state.messages.isNotEmpty()) {
-                            RegistrarResources.strings.partRegisteredText.localized(state.locale)
+                        text = if (state.messages.isNotEmpty()) {
+                            RegistrarStrings.partRegisteredText.localized(locale = state.locale)
                         } else {
-                            RegistrarResources.strings.startPostRegistrationText.localized(state.locale)
-                        }
+                            RegistrarStrings.startPostRegistrationText.localized(locale = state.locale)
+                        },
                     )
                 },
                 replyMarkup = buildKeyboard(),
@@ -270,7 +299,10 @@ object Plugin : Plugin {
                     emptyList<ContentMessage<MessageContent>>()
                 }
             } ?.ifEmpty {
-                edit(messageToDelete, RegistrarResources.strings.finishPostRegistrationText.localized(state.locale))
+                edit(
+                    message = messageToDelete,
+                    text = RegistrarStrings.finishPostRegistrationText.localized(locale = state.locale),
+                )
                 return@strictlyOn RegistrationState.Finish(
                     state.context,
                     state.messages,
@@ -304,8 +336,8 @@ object Plugin : Plugin {
             when {
                 state.messages.isEmpty() -> {
                     send(
-                        state.context,
-                        RegistrarResources.strings.cancelPostRegistrationText.localized(state.locale)
+                        chatId = state.context,
+                        text = RegistrarStrings.cancelPostRegistrationText.localized(locale = state.locale),
                     )
                 }
                 else -> suggestionsRepo.create(

@@ -28,7 +28,7 @@ import dev.inmo.tgbotapi.libraries.resender.MessageMetaInfo
 import dev.inmo.tgbotapi.libraries.resender.MessagesResender
 import dev.inmo.tgbotapi.libraries.resender.invoke
 import dev.inmo.tgbotapi.requests.send.SendTextMessage
-import dev.inmo.tgbotapi.types.chat.ExtendedBot
+import dev.inmo.tgbotapi.types.chat.BotFullInfo
 import dev.inmo.tgbotapi.types.chat.ExtendedPrivateChat
 import dev.inmo.tgbotapi.types.chat.PrivateChat
 import dev.inmo.tgbotapi.types.message.abstracts.AccessibleMessage
@@ -53,11 +53,17 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.koin.core.Koin
 import org.koin.core.module.Module
 
+/** Resends accepted suggestions to the configured target chat. */
 object Plugin : Plugin {
 
     /**
-     * * Use "$user" to mention user
-     * * Use "$bot" to mention current bot as source of suggestion
+     * Optional messages and attribution for published suggestions.
+     *
+     * @property beforeMessage Text to send before resending the suggestion.
+     * @property afterMessage Text to send after the resend returns.
+     * @property template Attribution text with space-delimited `$user` and `$bot` placeholders. Null omits the note.
+     * @property anonText Hashtag text substituted for `$user` when the suggestion is marked anonymous.
+     * @property defaultUserText Label for the submitter's profile link when the Telegram profile is unavailable.
      */
     @Serializable
     private data class BoundsConfig(
@@ -68,9 +74,20 @@ object Plugin : Plugin {
         val defaultUserText: String = "user",
 
     ) {
+        /** Display name with the last name first when available. */
         private val PrivateChat.name
             get() = "${lastName.takeIf { it.isNotEmpty() } ?.let { "$it " } ?: ""}${firstName}"
-        fun suggestionNoteTextSources(suggestion: RegisteredSuggestion, suggester: ExtendedPrivateChat?, bot: ExtendedBot): TextSourcesList {
+
+        /**
+         * Builds the attribution note. `$user` renders a hashtag for an anonymous suggestion or the
+         * submitter's mention, profile link or name. `$bot` mentions this bot as the source.
+         *
+         * @param suggestion Supplies the submitter ID and attribution choice.
+         * @param suggester Submitter's current Telegram profile, when available.
+         * @param bot Bot identity used in the attribution.
+         * @return Text entities for the note, or an empty list when no template is configured.
+         */
+        fun suggestionNoteTextSources(suggestion: RegisteredSuggestion, suggester: ExtendedPrivateChat?, bot: BotFullInfo): TextSourcesList {
             template ?: return emptyList()
 
             val userMention by lazy {
@@ -93,7 +110,7 @@ object Plugin : Plugin {
                             val firstPartOfS = s.removeSuffix(sWithoutCommand)
                             when {
                                 firstPartOfS == "user" -> +userMention
-                                firstPartOfS == "bot" -> +mentionTextSource(bot.name, bot.id)
+                                firstPartOfS == "bot" -> +mentionTextSource(bot.firstName, bot.id)
                                 else -> +firstPartOfS
                             }
                             +(sWithoutCommand.removeSuffix("\\").takeIf {
@@ -106,18 +123,27 @@ object Plugin : Plugin {
             }
         }
     }
+
+    /** Registers publishing settings when the runner configuration includes a `publisher` section. */
     override fun Module.setupDI(params: JsonObject) {
         params["publisher"] ?.let { json ->
             single { get<Json>().decodeFromJsonElement(BoundsConfig.serializer(), json) }
         }
     }
 
+    /**
+     * Subscribes to accepted suggestion updates. Checks source messages through the cache chat and
+     * attempts to resend the available content to the target chat in suggestion order. When configured,
+     * adds attribution to the first message's text or caption, or tries to send it as a reply.
+     *
+     * @param koin Supplies the suggestion repository, chat configuration, resender and optional publishing settings.
+     */
     override suspend fun BehaviourContextWithFSM<State>.setupBotPlugin(koin: Koin) {
         val suggestionsRepo = koin.get<SuggestionsRepo>()
         val chatsConfig = koin.get<ChatsConfig>()
         val publisher = koin.get<MessagesResender>()
         val config = koin.getOrNull<BoundsConfig>()
-        val bot = koin.getOrNull<ExtendedBot>() ?: getMe()
+        val bot = koin.getOrNull<BotFullInfo>() ?: getMe()
 
         suggestionsRepo.updatedObjectsFlow.filter {
             it.status is SuggestionStatus.Accepted

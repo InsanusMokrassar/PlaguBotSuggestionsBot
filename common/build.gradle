@@ -13,6 +13,7 @@ kotlin {
             dependencies {
                 api libs.microutils.koin
                 api libs.microutils.repos.cache
+                api libs.microutils.resources
                 api libs.plagubot.plugin
                 api libs.tgbotapi
             }
